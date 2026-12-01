@@ -38,6 +38,13 @@ Benötigt werden pro Spieler: Name, `profile\_id`, Zivilisation, Team. Eigenes T
 * `data/civ\_tips.en.json` enthält nur noch belegte Notizen: `profile`, `dangers` (was/wann), `sources`, `checked`. Grundlage: Civ-Strategieseiten des Age of Empires Series Wiki (fandom). Konter/Schwächen dort nicht von Hand eintragen – `tools/check_data.py` schlägt sonst fehl.
 * Karten: offizielle Kurzbeschreibung aus den Spieldateien (`data/maps_official.json`) plus belegte Notizen in `data/maps.en.json` (Startressourcen, Zusatzressourcen, 2–3 Tipps, Quellen). Rage Forest = Community-Variante von Black Forest.
 
+## Beta (Branch `beta`)
+
+* Eigene Build-Variante zum Vergleich mit der normalen Version, nur für Jannik: `aoe2overlay/beta.py` (eigener Einstellungsordner `%APPDATA%\AoE2CounterOverlayBeta`, Hotkeys Alt+F9 / Alt+Shift+F9 / Alt+Ctrl+F9, türkises „β“-Tray-Icon, eigener Mutex). Läuft parallel zur normalen Version.
+* Build: Push auf `beta` → `.github/workflows/beta.yml` baut `AoE2-Counter-Overlay-BETA.exe` als Workflow-Artefakt (kein Release, nirgends verlinkt).
+* Neu: Spielgewohnheiten (`aoe2overlay/habits.py`) aus `age-stammtisch.de/liga/api.php?action=habits&pids=…&civs=…` (öffentliche Replays beendeter Spiele). Die Schlüsseleinheiten werden danach sortiert, was mit dieser Civ wirklich gebaut wird: 2 × Armeeanteil bei diesem Spieler + Anteil bei allen Stammtisch-Spielern (`counters.rank_by_habit`). Backtest auf 303 Spielen (nur frühere Spiele bekannt): erste Schlüsseleinheit wirklich gemasst in 45 % statt 31 %. Gewohnheiten des Spielers über alle Civs allein brachten nichts (32 %).
+* Vor dem Übernehmen nach `main`: beta.py auf normale Werte zurücksetzen (kein Suffix, F9-Hotkeys), Demo-Gegner zurück.
+
 ## Team-Analyse
 
 Über alle Gegner zusammen (berechnet in `aoe2overlay/analysis.py`):
