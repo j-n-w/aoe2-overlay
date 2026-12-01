@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import urllib.request
 from dataclasses import dataclass, field
@@ -21,7 +22,7 @@ from .config import user_dir
 
 log = logging.getLogger("aoe2overlay")
 
-API = "https://age-stammtisch.de/liga/api.php?action=habits&pids={pids}"
+API = os.environ.get("AOE2_HABITS_API", "https://age-stammtisch.de/liga/api.php") + "?action=habits&pids={pids}&civs={civs}"
 USER_AGENT = "aoe2-counter-overlay-beta (+https://github.com/j-n-w/aoe2-overlay)"
 CACHE = "habits_cache.json"
 
@@ -55,7 +56,12 @@ class Habit:
     scope: str                                   # e.g. "as Franks on Arena", "on Rage Forest", "all maps"
     items: list[tuple[str, str, float]] = field(default_factory=list)   # (key, label, average army share)
     opening: list[tuple[str, int]] = field(default_factory=list)        # (label, games), most common first
+    opening_games: int = 0
     unit_ids: dict[str, int] = field(default_factory=dict)              # unique key -> unit id (this civ)
+    player_civ: dict[str, float] = field(default_factory=dict)  # army share per unit type, this player with this civ
+    player_civ_games: int = 0
+    group_civ: dict[str, float] = field(default_factory=dict)   # same for all Stammtisch players with this civ
+    group_civ_games: int = 0
 
 
 def map_cat(map_name: str | None, map_enum: str | None = None) -> str:
@@ -98,6 +104,25 @@ def _opening(g: dict) -> str | None:
     if op not in OPENING:
         return None
     return OPENING[op] + (f" → {AFTER_FC[o2]}" if o2 in AFTER_FC else "")
+
+
+def army_shares(games: list[dict], civ: Civ) -> tuple[dict[str, float], int]:
+    """Average army share per unit type over these games (games with fewer than MIN_UNITS units are skipped)."""
+    total: dict[str, float] = {}
+    n = 0
+    for g in games:
+        per: dict[str, int] = {}
+        for k, v in (g.get("u") or {}).items():
+            key = _key(int(k), civ)
+            if key and v:
+                per[key] = per.get(key, 0) + int(v)
+        t = sum(per.values())
+        if t < MIN_UNITS:
+            continue
+        n += 1
+        for key, v in per.items():
+            total[key] = total.get(key, 0.0) + v / t
+    return ({k: v / n for k, v in total.items()} if n else {}), n
 
 
 def summarise(games: list[dict], civ: Civ | None, mc: str) -> Habit | None:
@@ -154,7 +179,7 @@ def summarise(games: list[dict], civ: Civ | None, mc: str) -> Habit | None:
         if o:
             opening[o] = opening.get(o, 0) + 1
     ops = sorted(opening.items(), key=lambda x: -x[1])
-    return Habit(games=len(sel), scope=scope, items=items, opening=ops[:2], unit_ids=unit_ids)
+    return Habit(games=len(sel), scope=scope, items=items, opening=ops[:2], opening_games=len(op_games), unit_ids=unit_ids)
 
 
 class HabitStore:
@@ -163,6 +188,7 @@ class HabitStore:
     def __init__(self, on_change):
         self.on_change = on_change
         self.data: dict[int, list[dict]] = {}
+        self.civ_data: dict[str, list[dict]] = {}
         self.loading: set[int] = set()
         self.failed = False
         self._lock = threading.Lock()
@@ -175,33 +201,38 @@ class HabitStore:
         try:
             raw = json.loads(self._cache_path().read_text(encoding="utf-8"))
             self.data = {int(k): v for k, v in raw.get("p", {}).items()}
-        except (OSError, ValueError):
-            self.data = {}
+            self.civ_data = dict(raw.get("c", {}))
+        except (OSError, ValueError, AttributeError):
+            self.data, self.civ_data = {}, {}
 
     def _save_cache(self) -> None:
         try:
-            self._cache_path().write_text(json.dumps({"p": self.data}), encoding="utf-8")
+            self._cache_path().write_text(json.dumps({"p": self.data, "c": self.civ_data}), encoding="utf-8")
         except OSError:
             pass
 
-    def request(self, pids: list[int]) -> None:
-        """Fetch fresh habits for these players (once per match; cached data is used meanwhile)."""
+    def request(self, pids: list[int], civs: list[str]) -> None:
+        """Fetch fresh habits for these players and civs (once per match; cached data is used meanwhile)."""
         pids = [p for p in pids if p and p > 0 and p not in self.loading][:8]
-        if not pids:
+        civs = sorted({c for c in civs if c})[:8]
+        if not pids and not civs:
             return
-        self.loading.update(pids)
-        threading.Thread(target=self._fetch, args=(pids,), daemon=True).start()
+        self.loading.update(pids or [-1])
+        threading.Thread(target=self._fetch, args=(pids or [-1], civs), daemon=True).start()
 
-    def _fetch(self, pids: list[int]) -> None:
+    def _fetch(self, pids: list[int], civs: list[str]) -> None:
         try:
-            req = urllib.request.Request(API.format(pids=",".join(map(str, pids))),
+            req = urllib.request.Request(API.format(pids=",".join(str(p) for p in pids if p > 0), civs=",".join(civs)),
                                          headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=8) as r:
                 j = json.loads(r.read().decode("utf-8"))
             got = {int(k): v for k, v in (j.get("p") or {}).items()}
             with self._lock:
                 for p in pids:
-                    self.data[p] = got.get(p, [])
+                    if p > 0:
+                        self.data[p] = got.get(p, [])
+                for c in civs:
+                    self.civ_data[c] = (j.get("c") or {}).get(c, [])
                 self._save_cache()
             self.failed = False
             log.info("habits loaded for %s (%s with games)", pids, len(got))
@@ -212,9 +243,20 @@ class HabitStore:
             self.loading.difference_update(pids)
             self.on_change()
 
-    def habit(self, pid: int | None, civ: Civ | None, mc: str) -> Habit | None:
-        if not pid:
-            return None
+    def habit(self, pid: int | None, civ: Civ | None, civ_enum: str | None, mc: str) -> Habit | None:
+        """Summary for one enemy. Also carries what this player and the whole group build with this civ,
+        which orders the key units (counters.counters_for)."""
         with self._lock:
-            games = self.data.get(pid)
-        return summarise(games, civ, mc) if games else None
+            games = list(self.data.get(pid) or []) if pid else []
+            group = list(self.civ_data.get((civ_enum or "").lower()) or [])
+        h = summarise(games, civ, mc) if games else None
+        if civ is None:
+            return h
+        mine = [g for g in games if (find_civ(g.get("c") or "") or civ).key == civ.key]
+        pc, pn = army_shares(mine, civ)
+        gc, gn = army_shares(group, civ)
+        if not h and not pn and not gn:
+            return None
+        h = h or Habit(games=0, scope="")
+        h.player_civ, h.player_civ_games, h.group_civ, h.group_civ_games = pc, pn, gc, gn
+        return h

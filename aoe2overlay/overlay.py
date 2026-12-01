@@ -204,7 +204,8 @@ class Overlay(QWidget):
         key = (match.match_id, tuple(p.profile_id for p in match.players)) if match else None
         if match and key != self._habit_match:
             self._habit_match = key
-            self.habits.request([p.profile_id for p in match.players if p.profile_id and not p.is_ai])
+            self.habits.request([p.profile_id for p in match.players if p.profile_id and not p.is_ai],
+                                [p.civ_enum for p in match.opponents if p.civ_enum])
         if status:
             self.status_text = status
         self.render()
@@ -249,7 +250,7 @@ class Overlay(QWidget):
         me = m.me
         own_civ = me.civ if me else None
         mc = map_cat(m.map_name, m.map_enum)
-        self._hab = {id(p): self.habits.habit(p.profile_id, p.civ, mc) for p in opps if not p.is_ai}
+        self._hab = {id(p): self.habits.habit(None if p.is_ai else p.profile_id, p.civ, p.civ_enum, mc) for p in opps}
         tp = plan(opps, own_civ, self._hab)
         counters = {id(p): cc for p, cc in tp.per_enemy}
         mp = find_map(m.map_name, m.map_enum)
@@ -399,16 +400,28 @@ class Overlay(QWidget):
 
     def _habit_line(self, h: Habit | None, detail: bool = False) -> str:
         """Beta: what this player usually builds, from their Stammtisch replays."""
-        if not h:
+        if not h or not (h.items or h.opening):
             return ""
-        units = " · ".join(f"{_e(label)} {round(100 * share)}%" for _k, label, share in h.items)
-        ops = ", ".join(f"{_e(o)} {n}/{h.games}" for o, n in h.opening[: 2 if detail else 1])
+        units = " · ".join(f"{_e(label)} {round(100 * share)}%" for _k, label, share in h.items[: 3 if detail else 2])
+        ops = ", ".join(f"{_e(o)} {n}/{h.opening_games}" for o, n in h.opening[: 2 if detail else 1])
+        ops = (f"opening {ops}" if detail else f"opens {ops}") if ops else ""
         body = " · ".join(x for x in (units, ops) if x) or "no clear pattern"
         if detail:
             return (f'<div style="color:{C_HABIT}"><b>Usually builds</b> '
                     f'<span style="color:{C_DIM}">({h.games} games {_e(h.scope)}, share of army)</span></div>'
                     f'<div style="color:{C_HABIT}">{body}</div>')
         return f'<span style="color:{C_HABIT}">usually: {body}</span><br>'
+
+    def _built_line(self, th, civ) -> str:
+        """Beta: how much of the army this unit type was in Stammtisch games with this civ."""
+        bits = []
+        if th.usual is not None:
+            bits.append(f"them {round(100 * th.usual)}%")
+        if th.group is not None:
+            bits.append(f"Stammtisch {round(100 * th.group)}%")
+        if not bits:
+            return ""
+        return f'<br><span style="color:{C_HABIT}">army share with {_e(civ.name)}: {" · ".join(bits)}</span>'
 
     def _detail_player(self, p: Player, cc: CivCounters | None, m: Match) -> str:
         civ = p.civ
@@ -429,12 +442,11 @@ class Overlay(QWidget):
         items = []
         for th in cc.threats:
             star = "★ " if th.unique else ""
-            if th.usual is not None:
-                star += f'<span style="color:{C_HABIT}">[usual]</span> '
+
             ans = ", ".join(th.answers) if th.answers else "no direct counter in your tech tree"
             items.append(f'{star}<b>{_e(th.name)}</b> – {_e(th.blurb)}<br>'
                          f'<span style="color:{C_DIM}">weak vs {_e(", ".join(th.weak_vs))}</span><br>'
-                         f'<span style="color:{C_ACCENT}">you: {_e(ans)}</span>')
+                         f'<span style="color:{C_ACCENT}">you: {_e(ans)}</span>' + self._built_line(th, civ))
         rows.append('<ul style="margin:0 0 0 -22px;">' + "".join(f"<li>{i}</li>" for i in items) + "</ul>")
         if civ.gaps:
             rows.append(f'<div style="color:{C_GOOD}"><b>They lack</b></div>{_ul(civ.gaps, C_GOOD)}')

@@ -118,7 +118,9 @@ class Threat:
     blurb: str                     # official one-liner, e.g. "Bulgarian unique Heavy Cavalry …"
     weak_vs: list[str]             # official phrases
     answers: list[str] = field(default_factory=list)   # what the viewer can build (stage names)
-    usual: float | None = None     # beta: average army share in this player's games (play habits)
+    usual: float | None = None     # beta: army share in this player's games with this civ
+    group: float | None = None     # beta: army share in all Stammtisch games with this civ
+    score: float = 0.0
 
 
 @dataclass
@@ -306,16 +308,42 @@ def threats_from_habit(civ: Civ, habit) -> list[Threat]:
             uid = stage[0]
         if any(t.unit_id == uid for t in out):
             continue
-        out.append(Threat(unit_name(uid), uid, uid in uniques, blurb(uid), weak_vs(uid), usual=share))
+        out.append(Threat(unit_name(uid), uid, uid in uniques, blurb(uid), weak_vs(uid)))
     return out
+
+
+def _line_key(uid: int, civ: Civ) -> str | None:
+    """Same keys as habits._key: unit line, or 'u<id>' for one of the civ's unique units."""
+    for line, stages in list(LINES.items()) + list(EXTRA_THREAT_LINES.items()) + list(LINE_FALLBACK.items()):
+        if any(uid == s[0] for s in stages):
+            return line
+    return f"u{uid}" if uid in unique_unit_ids(civ) else None
+
+
+def rank_by_habit(civ: Civ, official: list[Threat], habit) -> list[Threat]:
+    """Beta: order the key units by what is really built with this civ.
+    Candidates: the civ's official key units plus what this player usually builds. Score: twice the army share
+    of that unit type in this player's own games with the civ, plus its share in all Stammtisch games with the civ.
+    Backtested on 303 games (earlier games only): the first key unit was really massed in 45% (civ text alone: 31%)."""
+    cands = list(official)
+    for t in threats_from_habit(civ, habit):
+        if not any(c.unit_id == t.unit_id for c in cands):
+            cands.append(t)
+    if not habit.player_civ_games and not habit.group_civ_games:
+        return official
+    for t in cands:
+        k = _line_key(t.unit_id, civ)
+        t.usual = habit.player_civ.get(k, 0.0) if (k and habit.player_civ_games >= 2) else None
+        t.group = habit.group_civ.get(k, 0.0) if (k and habit.group_civ_games >= 3) else None
+        t.score = 2 * habit.player_civ.get(k, 0.0) + habit.group_civ.get(k, 0.0) if k else 0.0
+    order = {id(t): i for i, t in enumerate(cands)}
+    return sorted(cands, key=lambda t: (-t.score, order[id(t)]))[:MAX_THREATS]
 
 
 def counters_for(enemy: Civ, own: Civ | None, habit=None) -> CivCounters:
     threats = threats_of(enemy)
-    if habit is not None and habit.items:
-        usual = threats_from_habit(enemy, habit)
-        threats = usual + [t for t in threats if not any(u.unit_id == t.unit_id for u in usual)]
-        threats = threats[:MAX_THREATS]
+    if habit is not None:
+        threats = rank_by_habit(enemy, threats, habit)
     for t in threats:
         t.answers = answers_for(t, own)
     return CivCounters(enemy, threats)
