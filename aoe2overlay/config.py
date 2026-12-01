@@ -16,7 +16,10 @@ from dataclasses import asdict, dataclass, field
 import os
 import shutil
 
-APP_NAME = "AoE2CounterOverlay"
+from .beta import APP_SUFFIX, HOTKEYS
+
+APP_NAME = "AoE2CounterOverlay" + APP_SUFFIX
+STABLE_NAME = "AoE2CounterOverlay"
 PROJECT_DIR = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -42,6 +45,16 @@ CONFIG_FILE = user_dir() / "config.json"
 
 def _migrate_old_files() -> None:
     """One-time move of config/icon cache from the project folder (older versions kept them there)."""
+    if APP_NAME != STABLE_NAME and not CONFIG_FILE.exists():
+        # beta: take over player and look from the normal overlay, but keep its own hotkeys and position
+        stable = CONFIG_FILE.parent.parent / STABLE_NAME / "config.json"
+        if stable.exists():
+            try:
+                data = json.loads(stable.read_text(encoding="utf-8-sig"))
+                keep = {k: data[k] for k in ("profile_id", "player_name", "opacity", "font_size", "compact") if k in data}
+                CONFIG_FILE.write_text(json.dumps(keep, indent=2) + "\n", encoding="utf-8")
+            except (OSError, ValueError):
+                pass
     old_cfg = PROJECT_DIR / "config.json"
     if not CONFIG_FILE.exists() and old_cfg.exists() and not getattr(sys, "frozen", False):
         shutil.copy2(old_cfg, CONFIG_FILE)
@@ -55,15 +68,15 @@ def _migrate_old_files() -> None:
 class Config:
     profile_id: int = 0             # aoe2companion profile; 0 = ask on start ("who are you?")
     player_name: str = ""           # shown in the tray menu so a wrong pick is easy to spot
-    hotkey_toggle: str = "F9"
-    hotkey_mode: str = "shift+F9"   # not F10: that opens AoE2's game menu
-    hotkey_lock: str = "ctrl+F9"
+    hotkey_toggle: str = HOTKEYS.get("hotkey_toggle", "F9")
+    hotkey_mode: str = HOTKEYS.get("hotkey_mode", "shift+F9")   # not F10: that opens AoE2's game menu
+    hotkey_lock: str = HOTKEYS.get("hotkey_lock", "ctrl+F9")
     hide_after_game_s: int = 10     # keep the overlay readable on the score screen for a moment
     locked: bool = False            # click-through mode
     opacity: float = 0.82          # background opacity (0..1); text stays fully opaque
     font_size: int = 11
     compact: bool = True
-    geometry: list[int] = field(default_factory=lambda: [40, 120, 460, 360])  # x, y, width, height
+    geometry: list[int] = field(default_factory=lambda: [520, 120, 460, 360])  # beta: right of the normal one  # x, y, width, height
 
     @classmethod
     def load(cls) -> "Config":

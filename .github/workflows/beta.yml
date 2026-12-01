@@ -1,0 +1,28 @@
+name: beta
+# Beta build (branch "beta" only): builds AoE2-Counter-Overlay-BETA.exe as a workflow artifact.
+# No release, nothing linked anywhere; the normal release workflow only runs on main.
+on:
+  push:
+    branches: [beta]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        shell: cmd
+        run: |
+          python -m pip install -q -r requirements.txt pyinstaller
+          python tools\check_data.py || exit /b 1
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name AoE2-Counter-Overlay-BETA --collect-submodules websockets --add-data "data\techtree;data\techtree" --add-data "data\civ_tips.en.json;data" --add-data "data\maps.en.json;data" --add-data "data\maps_official.json;data" --add-data "data\unit_texts_game.json;data" run_overlay.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AoE2-Counter-Overlay-BETA
+          path: dist/AoE2-Counter-Overlay-BETA.exe
+          retention-days: 30

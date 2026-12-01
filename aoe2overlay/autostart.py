@@ -6,7 +6,9 @@ from __future__ import annotations
 import sys
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-VALUE = "AoE2CounterOverlay"
+from .beta import APP_SUFFIX
+
+VALUE = "AoE2CounterOverlay" + APP_SUFFIX
 
 
 def available() -> bool:

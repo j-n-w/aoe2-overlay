@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSizeGrip, QTextBrowser,
                                QVBoxLayout, QWidget)
 
 from .analysis import TeamPlan, plan
+from .beta import LABEL as BETA_LABEL
+from .habits import Habit, HabitStore, map_cat
 from .config import Config
 from .counters import CivCounters
 from .icons import IconCache
@@ -17,7 +19,7 @@ from .maps import MapInfo, find_map
 from .navbar import NavBar
 from .match import Match, Player
 
-APP_NAME = "AoE2 Counter Overlay"
+APP_NAME = f"AoE2 Counter Overlay {BETA_LABEL}"
 FONT_MIN, FONT_MAX = 8, 22
 
 C_TEXT = "#ece8e1"
@@ -28,6 +30,7 @@ C_GOOD = "#9fdc9f"     # enemy weaknesses = your chances
 C_HEAD = "#8fb8ff"     # enemy civ names
 C_OWN = "#b9a7ff"      # own civ
 C_MAP = "#7fd6c9"      # map notes
+C_HABIT = "#d7b6ff"    # beta: what this player usually builds
 
 
 def _e(s: str) -> str:
@@ -51,8 +54,14 @@ def _short_units(unique_units: list[str]) -> str:
 
 
 class Overlay(QWidget):
+    habits_changed = Signal()
+
     def __init__(self, config: Config):
         super().__init__()
+        self.habits = HabitStore(self.habits_changed.emit)
+        self.habits_changed.connect(self.render, Qt.QueuedConnection)
+        self._habit_match = None
+        self._hab: dict = {}
         self.cfg = config
         self.match: Match | None = None
         self.compact = config.compact
@@ -192,6 +201,10 @@ class Overlay(QWidget):
 
     def set_match(self, match: Match | None, status: str | None = None) -> None:
         self.match = match
+        key = (match.match_id, tuple(p.profile_id for p in match.players)) if match else None
+        if match and key != self._habit_match:
+            self._habit_match = key
+            self.habits.request([p.profile_id for p in match.players if p.profile_id and not p.is_ai])
         if status:
             self.status_text = status
         self.render()
@@ -235,12 +248,15 @@ class Overlay(QWidget):
         allies = m.allies
         me = m.me
         own_civ = me.civ if me else None
-        tp = plan(opps, own_civ)
+        mc = map_cat(m.map_name, m.map_enum)
+        self._hab = {id(p): self.habits.habit(p.profile_id, p.civ, mc) for p in opps if not p.is_ai}
+        tp = plan(opps, own_civ, self._hab)
         counters = {id(p): cc for p, cc in tp.per_enemy}
         mp = find_map(m.map_name, m.map_enum)
 
         self.title.setText(f'<b>{_e(m.title)}</b>{self._lock_mark()} <span style="color:{C_DIM}">· '
-                           f'{len(opps)} {"enemy" if len(opps) == 1 else "enemies"}</span>')
+                           f'{len(opps)} {"enemy" if len(opps) == 1 else "enemies"}'
+                           f'{" · loading habits …" if self.habits.loading else ""}</span>')
         self._render_nav(m, mp)
 
         parts = [_anchor("map") + self._map_section(mp, compact)]
@@ -378,7 +394,21 @@ class Overlay(QWidget):
         for t in cc.threats[:2]:
             ans = t.answers[0] if t.answers else "no direct counter"
             lines.append(f'{_e(t.name)} → <span style="color:{C_ACCENT}">{_e(ans)}</span>')
-        return f'<div style="margin-bottom:5px;">{head}<br>{" · ".join(lines)}</div>'
+        hb = self._habit_line(self._hab.get(id(p)))
+        return f'<div style="margin-bottom:5px;">{head}<br>{hb}{" · ".join(lines)}</div>'
+
+    def _habit_line(self, h: Habit | None, detail: bool = False) -> str:
+        """Beta: what this player usually builds, from their Stammtisch replays."""
+        if not h:
+            return ""
+        units = " · ".join(f"{_e(label)} {round(100 * share)}%" for _k, label, share in h.items)
+        ops = ", ".join(f"{_e(o)} {n}/{h.games}" for o, n in h.opening[: 2 if detail else 1])
+        body = " · ".join(x for x in (units, ops) if x) or "no clear pattern"
+        if detail:
+            return (f'<div style="color:{C_HABIT}"><b>Usually builds</b> '
+                    f'<span style="color:{C_DIM}">({h.games} games {_e(h.scope)}, share of army)</span></div>'
+                    f'<div style="color:{C_HABIT}">{body}</div>')
+        return f'<span style="color:{C_HABIT}">usually: {body}</span><br>'
 
     def _detail_player(self, p: Player, cc: CivCounters | None, m: Match) -> str:
         civ = p.civ
@@ -390,12 +420,17 @@ class Overlay(QWidget):
         rows = [f'<div style="color:{C_DIM}">{_e(civ.kind)}</div>']
         if t.get("profile"):
             rows.append(f'<div>{_e(t["profile"])}</div>')
+        hb = self._habit_line(self._hab.get(id(p)), detail=True)
+        if hb:
+            rows.append(hb)
         if t.get("dangers"):
             rows.append(f'<div style="color:{C_DANGER}"><b>Watch out</b></div>{_ul(t["dangers"], C_DANGER)}')
         rows.append(f'<div style="color:{C_ACCENT}"><b>Their key units → your answer</b></div>')
         items = []
         for th in cc.threats:
             star = "★ " if th.unique else ""
+            if th.usual is not None:
+                star += f'<span style="color:{C_HABIT}">[usual]</span> '
             ans = ", ".join(th.answers) if th.answers else "no direct counter in your tech tree"
             items.append(f'{star}<b>{_e(th.name)}</b> – {_e(th.blurb)}<br>'
                          f'<span style="color:{C_DIM}">weak vs {_e(", ".join(th.weak_vs))}</span><br>'

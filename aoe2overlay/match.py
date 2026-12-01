@@ -129,8 +129,9 @@ def demo_match(own_profile_id: int) -> Match:
             P("[Mosel] Sir Fboard", own_profile_id, "franks", 1, color_hex="#405BFF", rating=1320),
             P("Teammate A", 1001, "britons", 1, color_hex="#00FF00", rating=1180),
             P("Teammate B", 1002, "mongols", 1, color_hex="#FFFF00", rating=1405),
-            P("Enemy One", 2001, "bulgarians", 2, color_hex="#FF0000", rating=1550),
-            P("Enemy Two With A Long Name", 2002, "bengalis", 2, color_hex="#00FFFF", rating=1290),
+            # beta: real Stammtisch players, so their play habits show up in the demo
+            P("Kampfschwein", 2989478, "bulgarians", 2, color_hex="#FF0000", rating=1550),
+            P("Vulkanius", 252587, "bengalis", 2, color_hex="#00FFFF", rating=1290),
             P("AI (Extreme)", None, "incas", 2, is_ai=True, color_hex="#FF57B3"),
         ],
     )

@@ -25,8 +25,9 @@ class TeamPlan:
     enemy_count: int = 0
 
 
-def plan(opponents: list[Player], own: Civ | None) -> TeamPlan:
-    per_enemy = [(p, counters_for(p.civ, own)) for p in opponents if p.civ]
+def plan(opponents: list[Player], own: Civ | None, habits: dict | None = None) -> TeamPlan:
+    habits = habits or {}
+    per_enemy = [(p, counters_for(p.civ, own, habits.get(id(p)))) for p in opponents if p.civ]
     answered: dict[str, list[str]] = {}
     order: list[str] = []
     no_answer: list[str] = []

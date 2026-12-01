@@ -118,6 +118,7 @@ class Threat:
     blurb: str                     # official one-liner, e.g. "Bulgarian unique Heavy Cavalry …"
     weak_vs: list[str]             # official phrases
     answers: list[str] = field(default_factory=list)   # what the viewer can build (stage names)
+    usual: float | None = None     # beta: average army share in this player's games (play habits)
 
 
 @dataclass
@@ -280,8 +281,41 @@ def answers_for(threat: Threat, own: Civ | None) -> list[str]:
     return result
 
 
-def counters_for(enemy: Civ, own: Civ | None) -> CivCounters:
+# counter units almost everyone builds in numbers: shown as a habit, but not as a key unit to answer
+HABIT_NOT_THREAT = {"spear", "skirm", "monk"}
+
+
+def threats_from_habit(civ: Civ, habit) -> list[Threat]:
+    """Beta: the unit types this player actually builds most, as the units this civ fields.
+    Lines map to the civ's highest stage; other civs' unique units count as this civ's first unique unit."""
+    out: list[Threat] = []
+    uniques = unique_unit_ids(civ)
+    for key, _label, share in habit.items:
+        if key in HABIT_NOT_THREAT:
+            continue
+        if key.startswith("u") and key != "uu" and key in habit.unit_ids:
+            uid = habit.unit_ids[key]
+        elif key == "uu":
+            if not uniques:
+                continue
+            uid = uniques[0]
+        else:
+            stage = top_stage(civ, key)
+            if not stage:
+                continue
+            uid = stage[0]
+        if any(t.unit_id == uid for t in out):
+            continue
+        out.append(Threat(unit_name(uid), uid, uid in uniques, blurb(uid), weak_vs(uid), usual=share))
+    return out
+
+
+def counters_for(enemy: Civ, own: Civ | None, habit=None) -> CivCounters:
     threats = threats_of(enemy)
+    if habit is not None and habit.items:
+        usual = threats_from_habit(enemy, habit)
+        threats = usual + [t for t in threats if not any(u.unit_id == t.unit_id for u in usual)]
+        threats = threats[:MAX_THREATS]
     for t in threats:
         t.answers = answers_for(t, own)
     return CivCounters(enemy, threats)

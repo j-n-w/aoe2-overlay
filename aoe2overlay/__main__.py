@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from .beta import LABEL as BETA_LABEL
 from .config import Config, user_dir
 from .hotkeys import HotkeyListener
 from .live import LiveFeed, ReplayFeed
@@ -35,7 +36,7 @@ def make_icon() -> QIcon:
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor("#f2c063"))
+    p.setBrush(QColor("#7fd6c9"))  # beta: teal instead of yellow
     p.setPen(Qt.NoPen)
     p.drawEllipse(4, 4, 56, 56)
     p.setPen(QColor("#101218"))
@@ -43,7 +44,7 @@ def make_icon() -> QIcon:
     f.setBold(True)
     f.setPixelSize(36)
     p.setFont(f)
-    p.drawText(pm.rect(), Qt.AlignCenter, "C")
+    p.drawText(pm.rect(), Qt.AlignCenter, BETA_LABEL)
     p.end()
     return QIcon(pm)
 
@@ -62,7 +63,7 @@ def main() -> int:
     log.info("start (%s), config in %s", " ".join(sys.argv[1:]) or "live", user_dir())
 
     if not args.screenshot and not single_instance():
-        print("AoE2 Counter Overlay is already running (see the tray icon).")
+        print("AoE2 Counter Overlay beta is already running (see the tray icon).")
         return 0
 
     app = QApplication(sys.argv)
@@ -124,7 +125,7 @@ def main() -> int:
 
     # tray menu (the overlay has no taskbar entry)
     tray = QSystemTrayIcon(icon)
-    tray.setToolTip(f"AoE2 Counter Overlay – {player_label(cfg.profile_id, cfg.player_name)}")
+    tray.setToolTip(f"AoE2 Counter Overlay {BETA_LABEL} – {player_label(cfg.profile_id, cfg.player_name)}")
     menu = QMenu()
     act_show = QAction(f"Show/hide ({cfg.hotkey_toggle})", menu, triggered=win.toggle_visible)
     act_mode = QAction(f"Compact/detail ({cfg.hotkey_mode})", menu, triggered=win.toggle_mode)
@@ -141,7 +142,7 @@ def main() -> int:
         log.info("player changed to %s", cfg.profile_id)
         label = player_label(cfg.profile_id, cfg.player_name)
         act_player.setText(f"Player: {label} – change …")
-        tray.setToolTip(f"AoE2 Counter Overlay – {label}")
+        tray.setToolTip(f"AoE2 Counter Overlay {BETA_LABEL} – {label}")
         win.set_match(None, f"Now following {label} – waiting for game start …")
         win.show()
         if feed or not (args.demo or args.last_match):
@@ -204,7 +205,7 @@ def single_instance() -> bool:
         return True
     import ctypes
     kernel32 = ctypes.windll.kernel32
-    _mutex = kernel32.CreateMutexW(None, False, "Local\\aoe2-counter-overlay")
+    _mutex = kernel32.CreateMutexW(None, False, "Local\\aoe2-counter-overlay-beta")
     return kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
 
 
