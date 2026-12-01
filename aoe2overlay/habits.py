@@ -40,9 +40,9 @@ LINE_LABEL = {
     "elephant": "Elephants", "steppe_lancer": "Steppe Lancers", "slinger": "Slingers", "uu": "unique units",
 }
 OPENING = {"dr": "Drush", "sc": "Scouts", "mi": "Men-at-Arms", "ar": "Archers", "ea": "Eagles",
-           "fc": "Fast Castle", "ab": "Spears/Skirms"}
+           "fc": "Fast Castle", "fe": "Late Castle", "ab": "Spears/Skirms"}
 AFTER_FC = {"kn": "Cavalry", "xb": "Ranged", "in": "Infantry", "mo": "Monks", "si": "Siege", "uu": "Unique",
-            "bo": "Boom", "fi": "Fast Imp"}
+            "bo": "Boom", "fi": "Fast Imp", "fc": "Fast Castle", "fe": "Late Castle"}
 MAP_LABEL = {"arena": "Arena", "arabia": "Arabia", "rf": "Rage Forest", "other": "other maps"}
 
 MIN_UNITS = 5        # a game counts as "built X" from this many units on
