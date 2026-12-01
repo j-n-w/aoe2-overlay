@@ -7,6 +7,8 @@ computed here with the same code as the overlay and written as compact JSON:
               threats (= threats_of), full-stage lines (for good picks), good-pick candidates
   ans[own][threat unit id]  answers_for(threat, own) as indexes into names[]
   alias       aoe2companion civ enum / display name -> key
+  beta        play habits (habits.py / counters.rank_by_habit): lineOf (replay unit id -> line),
+              civs[key].uids (base unique ids), civs[key].hc (line or "u<id>" -> threat unit), th[i][4] = line key
 
 The browser then only combines these per game (team plan = analysis.plan without game data).
 Usage: python tools/export_web.py <output.json>
@@ -23,6 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from aoe2overlay.civdata import load_civs  # noqa: E402
 from aoe2overlay import counters as K  # noqa: E402
+from aoe2overlay import habits as H  # noqa: E402
 
 
 def main(out: str) -> None:
@@ -42,6 +45,21 @@ def main(out: str) -> None:
         ths = K.threats_of(c)
         for t in ths:
             threat_ids[t.unit_id] = t
+        # beta: the unit each habit key stands for with this civ (counters.threats_from_habit)
+        uids = K.unique_unit_ids(c)
+        hc = {}
+        for line in list(K.LINES) + list(K.EXTRA_THREAT_LINES):
+            if line in K.HABIT_NOT_THREAT:
+                continue
+            st = K.top_stage(c, line)
+            if st:
+                hc[line] = st[0]
+        for u in uids:
+            hc[f"u{u}"] = u
+        for uid in hc.values():
+            if uid not in threat_ids:
+                threat_ids[uid] = K.Threat(K.unit_name(uid), uid, uid in uids, K.blurb(uid), K.weak_vs(uid))
+        hc_out = {k: [uid, K.unit_name(uid), 1 if uid in uids else 0, K.weak_vs(uid)] for k, uid in hc.items()}
         # good-pick candidates of this civ as "own" civ (same as counters.good_picks before the enemy check)
         cand = [(uid, K.unit_name(uid)) for uid in K.unique_unit_ids(c)]
         for line in ("knight", "archer", "cav_archer", "militia", "scout", "camel", "hand_cannon", "eagle"):
@@ -62,7 +80,8 @@ def main(out: str) -> None:
             'n': c.name, 'kind': c.kind, 'gaps': c.gaps, 'tb': c.team_bonus,
             'uu': [u.split('(')[0].strip() for u in c.unique_units],
             'prof': tips.get('profile', ''), 'dang': tips.get('dangers', []),
-            'th': [[t.unit_id, t.name, 1 if t.unique else 0, t.weak_vs] for t in ths],
+            'th': [[t.unit_id, t.name, 1 if t.unique else 0, t.weak_vs, K._line_key(t.unit_id, c)] for t in ths],
+            'uids': uids, 'hc': hc_out,
             'full': sorted(l for l in K.FULL_STAGE if K.has_full_stage(c, l)),
             'pc': pcs,
         }
@@ -75,6 +94,9 @@ def main(out: str) -> None:
             row[str(uid)] = [nid(a) for a in K.answers_for(t, own)]
         data['ans'][own_key] = row
     data['names'] = names
+    data['beta'] = {'lineOf': {str(k): v for k, v in H.LINE_OF.items()}, 'label': H.LINE_LABEL, 'opening': H.OPENING,
+                    'afterFc': H.AFTER_FC, 'minUnits': H.MIN_UNITS, 'minShare': H.MIN_SHARE, 'maxItems': H.MAX_ITEMS,
+                    'maxThreats': K.MAX_THREATS, 'uniqueAll': sorted(H._unique_ids())}
     pathlib.Path(out).write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     print(f'{len(civs)} civs, {len(threat_ids)} threat units, {len(names)} names -> {out} ({pathlib.Path(out).stat().st_size // 1024} KB)')
 
